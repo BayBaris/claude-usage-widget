@@ -6,13 +6,13 @@
 
 A small always-on-top Windows window that shows your Claude Code plan limits and sessions without opening the Claude interface. The interface is available in Turkish and English: click the gauge icon to switch.
 
-![Minimal view](Media/mini.png)
+![Minimal view](Media/mini-en.png)
 
-![Compact view](Media/compact.png)
+![Compact view](Media/compact-en.png)
 
 | Full: session | Full: weekly total | Full: monthly total |
 | --- | --- | --- |
-| ![1](Media/full-session.png) | ![2](Media/full-week.png) | ![3](Media/full-month.png) |
+| ![1](Media/full-session-en.png) | ![2](Media/full-week-en.png) | ![3](Media/full-month-en.png) |
 
 ## 🍞 About
 

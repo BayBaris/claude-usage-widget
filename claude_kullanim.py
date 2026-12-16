@@ -45,7 +45,6 @@ APP_SESSIONS = Path(os.environ.get("APPDATA") or "") / "Claude" / "claude-code-s
 PULSE = 1.8  # sn; noktanın bir sönüp yanma süresi
 UNFOLD_MS = 360  # ayrıntıların açılıp kapanma süresi
 SAVE_EVERY = 300  # sn; geçmiş dosyasının yazılma aralığı
-DOT_COUNT = 3  # dar görünümdeki en fazla nokta
 GREEN, BLUE, ORANGE, RED = "#3fb950", "#2f81f7", "#f0883e", "#e5383b"
 COLORS = {"ask": ORANGE, "perm": ORANGE, "fail": RED, "run": GREEN, "done": BLUE}
 FULL_RED = "#f49090"  # dar görünümde dolmuş sınırın yazı rengi
@@ -839,7 +838,7 @@ def run_gui():
             strip.addWidget(self.summary)
             self.dots = QHBoxLayout()
             self.dots.setSpacing(3)
-            strip.addSpacing(6)
+            strip.addStretch()
             strip.addLayout(self.dots)
             strip.addStretch()
             strip.addLayout(cluster(
@@ -1222,7 +1221,6 @@ def run_gui():
                           "fail": loc("tekrar dene", "retry"),
                           "run": loc("şimdi", "now")}.get(s) or fmt_idle(i))
                       for p, n, s, i in found]
-            rest = listed[DOT_COUNT:]
             # listeden düşen seçim bırakılır, yoksa altta sessizce eski oturum kalır
             if self.pinned and self.pinned not in [p for p, _, _, _ in listed]:
                 self.pinned = None
@@ -1242,14 +1240,13 @@ def run_gui():
                     old = layout.takeAt(0).widget()
                     old.hide()
                     old.deleteLater()
-            for index, (path, name, state, age) in enumerate(listed[:LIST_SIZE]):
+            for path, name, state, age in listed[:LIST_SIZE]:
                 color = COLORS[state]
                 dot = QLabel("●")
                 dot.setStyleSheet(f"color:{color}; font-size:10px;")
                 dot.setToolTip(name)
-                if index < DOT_COUNT:
-                    self.dots.addWidget(dot)
-                    dot.show()
+                self.dots.addWidget(dot)
+                dot.show()
 
                 row = QWidget()
                 line = QHBoxLayout(row)
@@ -1272,11 +1269,6 @@ def run_gui():
                 if state in ("ask", "perm", "run"):
                     self.blinking += [(dot, color), (mark, color)]
                 row.show()
-            if rest:
-                more = dim("+")
-                more.setToolTip("\n".join(name for _, name, _, _ in rest))
-                self.dots.addWidget(more)
-                more.show()
             self.fit()
 
         def predict(self, used, item):
