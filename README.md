@@ -8,9 +8,7 @@ Claude Code plan limitlerini ve oturumlarını, Claude arayüzünü açmadan gö
 
 | Minimal | Üzerine gelince | Kompakt |
 | --- | --- | --- |
-| ![Minimal görünüm](Media/mini.png) | ![Açık uyarı kulakçığı](Media/mini-open.png) |
-
-![Kompakt görünüm](Media/compact.png)
+| ![Minimal görünüm](Media/mini.png) | ![Açık uyarı kulakçığı](Media/mini-open.png) |![Kompakt görünüm](Media/compact.png)|
 
 | Tam: oturum | Tam: haftalık toplam | Tam: aylık toplam |
 | --- | --- | --- |
