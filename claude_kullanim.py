@@ -268,8 +268,12 @@ def waits_permission(session, spoke):
 def overview():
     """Son oturumlar: (yol, ad, durum, susma süresi); bekleyenler başta."""
     found, records = [], app_records()
+    # uygulama oturumu yeni dosyada sürdürünce eskisi kayıtsız kalır
+    retired = {old for r in records.values() for old in r.get("priorCliSessionIds") or []}
     for path, name in recent_sessions(20):
         record = records.get(path.stem)
+        if not record and path.stem in retired:
+            continue
         if record and record.get("isArchived"):
             continue
         idle = time.time() - max(p.stat().st_mtime for p in session_files(path))
