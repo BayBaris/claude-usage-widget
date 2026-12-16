@@ -1,6 +1,6 @@
 [English](README.en.md)
 
-# Claude Kullanım
+# Claude Kullanımı Windows Aracı
 
 ![Python](https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white) ![Dil](https://img.shields.io/github/languages/top/BayBaris/claude-usage-widget?style=for-the-badge) ![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge) ![Yıldız](https://img.shields.io/github/stars/BayBaris/claude-usage-widget?style=for-the-badge) ![Lisans](https://img.shields.io/github/license/BayBaris/claude-usage-widget?style=for-the-badge) ![Son commit](https://img.shields.io/github/last-commit/BayBaris/claude-usage-widget?style=for-the-badge)
 
