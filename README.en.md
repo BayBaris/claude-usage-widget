@@ -6,7 +6,9 @@
 
 A small always-on-top Windows window that shows your Claude Code plan limits and sessions without opening the Claude interface. The interface is available in Turkish and English: click the gauge icon to switch.
 
-![Minimal view](Media/mini-en.png)
+| Minimal | On hover |
+| --- | --- |
+| ![Minimal view](Media/mini-en.png) | ![Unfolded alert tab](Media/mini-open-en.png) |
 
 ![Compact view](Media/compact-en.png)
 

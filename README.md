@@ -6,7 +6,9 @@
 
 Claude Code plan limitlerini ve oturumlarını, Claude arayüzünü açmadan gösteren, her zaman üstte duran küçük bir Windows penceresi.
 
-![Minimal görünüm](Media/mini.png)
+| Minimal | Üzerine gelince |
+| --- | --- |
+| ![Minimal görünüm](Media/mini.png) | ![Açık uyarı kulakçığı](Media/mini-open.png) |
 
 ![Kompakt görünüm](Media/compact.png)
 
