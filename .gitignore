@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.lnk
+.claude/
+usage-bridge/.claude-plugin/types/
+usage-bridge/tsconfig.json
+publish.ps1
+publish.bat

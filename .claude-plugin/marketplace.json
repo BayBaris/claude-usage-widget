@@ -1,0 +1,12 @@
+{
+  "name": "claude-usage-widget",
+  "description": "Claude Kullanım penceresinin veri köprüsü",
+  "owner": { "name": "Barış Karakaya" },
+  "plugins": [
+    {
+      "name": "usage-bridge",
+      "source": "./usage-bridge",
+      "description": "Plan limitlerini ve izin bekleyen oturumu Claude Kullanım penceresine bildirir"
+    }
+  ]
+}
