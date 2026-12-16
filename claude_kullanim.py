@@ -16,6 +16,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -234,6 +235,14 @@ def app_records():
         record = _app[path][1]
         out[record.get("cliSessionId")] = record
     return out
+
+
+def claude_link(record):
+    """Oturumu Claude masaüstü uygulamasında açan adres; kaydı yoksa None."""
+    session = str((record or {}).get("sessionId") or "")
+    if re.fullmatch(r"local_[A-Za-z0-9-]{1,64}", session):
+        return f"claude://code/continue?session={session}"
+    return None
 
 
 def is_unread(record, records):
@@ -609,7 +618,7 @@ def run_gui():
                                    QMenu, QProgressBar, QSystemTrayIcon,
                                    QToolButton, QToolTip, QVBoxLayout, QWidget)
     from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, QPointF, QRectF
-    from PySide6.QtGui import QColor, QRegion
+    from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainterPath, QPen, QRegion
 
     texts = []  # (yazan işlev, Türkçe, İngilizce)
 
@@ -805,6 +814,187 @@ def run_gui():
                 painter.drawPixmap(QRectF(middle.x() - side / 2, middle.y() - side / 2, side, side),
                                    self.heart, QRectF(self.heart.rect()))
 
+    class Drawer(QWidget):
+        """Dar görünümün gövdesi: çubuk ve ona bitişik, üzerine gelince esneyen uyarı kulakçığı."""
+        ROW, PAD, TAB, SIDE, JOIN, MOVE_MS = 20, 4, 20, 18, 14, 300
+
+        def __init__(self, strip, choose):
+            super().__init__()
+            self.strip, self.choose = strip, choose
+            self.alerts, self.rows = [], []  # (yol ya da None, ad, sağdaki yazı, renk)
+            self.up, self.shown, self.open, self.wanted, self.alpha = False, 0.0, 0.0, 0.0, 255
+            self.setMouseTracking(True)
+            box = QVBoxLayout(self)
+            box.setContentsMargins(0, 0, 0, 0)
+            box.addWidget(strip)
+            self.timer = QTimer(self)
+            self.timer.setTimerType(Qt.PreciseTimer)
+            self.timer.timeout.connect(self.step)
+            self.clock = QElapsedTimer()
+
+        def show_alerts(self, alerts, label):
+            if alerts:
+                self.rows, self.label = alerts, label
+            self.alerts = alerts
+            self.animate()
+            self.update()
+
+        def height_open(self):
+            return 2 * self.PAD + self.ROW * len(self.rows)
+
+        def reserve(self):
+            """Çekmecenin açık hâli kadar saydam yer; açılırken pencere boyutu değişmez."""
+            return self.height_open() if self.alerts or self.shown else 0
+
+        def place(self, up, lead):
+            self.up = up
+            self.layout().setContentsMargins(0, lead[0], 0, lead[1])
+            self.update()
+
+        def ease(self, value):
+            curve = QEasingCurve(QEasingCurve.InOutSine)
+            return curve.valueForProgress(min(1.0, max(0.0, value)))
+
+        def widening(self):
+            return self.ease(self.open / 0.55)
+
+        def lengthening(self):
+            return self.ease((self.open - 0.45) / 0.55)
+
+        def font_of(self, size):
+            font = QFont("Segoe UI")
+            font.setPixelSize(size)
+            return font
+
+        def span(self, size, text):
+            return QFontMetrics(self.font_of(size)).horizontalAdvance(text)
+
+        def ear(self):
+            """Çubuktan taşan kulakçığın o anki dikdörtgeni."""
+            narrow = self.span(12, self.label) + 37
+            width = narrow + (self.width() - 2 * self.SIDE - narrow) * self.widening()
+            full = self.TAB + (self.height_open() - self.TAB) * self.lengthening()
+            out = full * self.ease(self.shown)
+            box = self.strip.geometry()
+            top = box.top() - out if self.up else box.bottom() + 1 - self.JOIN
+            return QRectF((self.width() - width) / 2, top, width, out + self.JOIN)
+
+        def first_row(self):
+            box = self.strip.geometry()
+            return (box.top() - self.height_open() if self.up else box.bottom() + 1) + self.PAD
+
+        def row_at(self, point):
+            if self.open < 1 or not self.alerts or not self.ear().contains(point):
+                return None
+            index = int((point.y() - self.first_row()) // self.ROW)
+            return index if 0 <= index < len(self.rows) else None
+
+        def mouse_point(self):
+            return QPointF(self.mapFromGlobal(QCursor.pos()))
+
+        def poll(self, alpha):
+            """Noktaların parlaklığını ve farenin kulakçıkta olup olmadığını günceller."""
+            self.alpha = alpha
+            if not self.shown or not self.isVisible():
+                return
+            over = self.ear().contains(self.mouse_point())
+            if over != bool(self.wanted):
+                self.wanted = float(over)
+                self.animate()
+            self.update()
+
+        def animate(self):
+            if not self.timer.isActive():
+                self.clock.start()
+                hz = self.screen().refreshRate() or 60
+                self.timer.start(max(1, int(1000 / hz)))
+
+        def step(self):
+            delta = self.clock.restart() / self.MOVE_MS
+            goal = 1.0 if self.alerts else 0.0
+            wanted = self.wanted if self.alerts else 0.0
+
+            def towards(now, to):
+                return min(to, now + delta) if to > now else max(to, now - delta)
+
+            self.shown, self.open = towards(self.shown, goal), towards(self.open, wanted)
+            self.update()
+            if self.shown == goal and self.open == wanted:
+                self.timer.stop()
+                if not goal:
+                    self.window().fit()
+
+        def mouseMoveEvent(self, e):
+            over = self.row_at(e.position()) is not None
+            self.setCursor(Qt.PointingHandCursor if over else Qt.ArrowCursor)
+            e.ignore()
+
+        def mousePressEvent(self, e):
+            index = self.row_at(e.position())
+            if index is None:
+                e.ignore()  # pencere buradan da sürüklenir
+            else:
+                self.choose(self.rows[index][0])
+
+        def paintEvent(self, _):
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            body = QPainterPath()
+            body.addRoundedRect(QRectF(self.strip.geometry()).adjusted(.5, .5, -.5, -.5), 12, 12)
+            ear = self.ear() if self.shown and self.rows else None
+            if ear:
+                tab = QPainterPath()
+                tab.addRoundedRect(ear.adjusted(.5, .5, -.5, -.5), 10, 10)
+                body = body.united(tab)
+            painter.setPen(QPen(QColor("#333"), 1))
+            painter.setBrush(QColor("#1c1c1c"))
+            painter.drawPath(body)
+            if ear:
+                self.paint_ear(painter, ear)
+
+        def paint_ear(self, painter, ear):
+            box = self.strip.geometry()
+            out = ear.height() - self.JOIN
+            edge = ear.top() if self.up else box.bottom() + 1
+            painter.setClipRect(QRectF(ear.left(), edge, ear.width(), out))
+
+            def dot(x, y, color):
+                rgb = QColor(color)
+                rgb.setAlpha(self.alpha)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(rgb)
+                painter.drawEllipse(QPointF(x, y), 3, 3)
+
+            def write(x, y, width, text, color, size=12, side=Qt.AlignLeft):
+                painter.setFont(self.font_of(size))
+                painter.setPen(QColor(color))
+                painter.drawText(QRectF(x, y - 10, width, 20), side | Qt.AlignVCenter, text)
+
+            # dar hâl: yalnız özet
+            painter.setOpacity(max(0.0, 1 - 2 * self.widening()))
+            middle = edge + out / 2 - 1
+            width = self.span(12, self.label)
+            left = (self.width() - width - 11) / 2
+            dot(left + 3, middle, self.rows[0][3])
+            write(left + 11, middle, width + 4, self.label, "#e8e8e8")
+
+            # açık hâl: satırların yeri sabit, yalnız görünür alan büyür
+            painter.setOpacity(self.lengthening())
+            left, right = self.SIDE + 12, self.width() - self.SIDE - 12
+            hover = self.row_at(self.mouse_point())
+            for i, (_, name, note, color) in enumerate(self.rows):
+                y = self.first_row() + i * self.ROW + self.ROW / 2
+                if i == hover:
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(QColor("#2b2b2b"))
+                    painter.drawRoundedRect(QRectF(left - 6, y - 9, right - left + 12, 18), 5, 5)
+                dot(left + 3, y, color)
+                room = self.span(11, note)
+                write(left, y, right - left, note, "#8d8d8d", 11, Qt.AlignRight)
+                space = right - left - room - 20
+                name = QFontMetrics(self.font_of(12)).elidedText(name, Qt.ElideRight, space)
+                write(left + 12, y, space, name, "#e8e8e8")
+
     class Panel(QWidget):
         def __init__(self):
             super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -829,10 +1019,11 @@ def run_gui():
             self.full = card
 
             # daraltılmış görünüm: tek satırlık çubuk
-            self.mini = QFrame(objectName="card")
+            bar = QWidget()
+            self.mini = Drawer(bar, self.open_session)
             outer.addWidget(self.mini)
-            strip = QHBoxLayout(self.mini)
-            strip.setContentsMargins(14, 6, EDGE, 6)
+            strip = QHBoxLayout(bar)
+            strip.setContentsMargins(15, 7, EDGE + 1, 7)
             self.summary = QLabel("–")
             strip.addWidget(self.language_button())
             strip.addWidget(self.summary)
@@ -844,18 +1035,8 @@ def run_gui():
             strip.addLayout(cluster(
                 button("expand", ("Genişlet", "Expand"), lambda: self.set_mini(False)),
                 button("close", ("Gizle (Ctrl+Alt+K)", "Hide (Ctrl+Alt+K)"), self.hide)))
-            # dar görünümde soru balonu
-            self.bubble = QFrame(objectName="card")
-            outer.addWidget(self.bubble)
-            balloon = QHBoxLayout(self.bubble)
-            balloon.setContentsMargins(12, 6, 12, 6)
-            self.bubble_dot = QLabel("●")
-            self.bubble_text = QLabel()
-            balloon.addWidget(self.bubble_dot)
-            balloon.addWidget(self.bubble_text)
-            balloon.addStretch()
-            self.bubble.hide()
-            self.asks = []
+            self.waiting = []  # soru, izin ve hata bekleyen oturumlar
+            self.lead = (0, 0)  # kulakçık için kartın üstünde ve altında bırakılan saydam yer
             self.box = QVBoxLayout(card)
             self.box.setContentsMargins(14, 6, EDGE, 8)
             self.box.setSpacing(6)
@@ -1133,40 +1314,76 @@ def run_gui():
             self.settings.setValue("mini", mini)
             self.full.setVisible(not mini)
             self.mini.setVisible(mini)
-            self.show_bubble()
             self.fit()
 
-        def show_bubble(self):
-            if len(self.asks) == 1:
-                name = short_name(self.asks[0], 22)
-                text = loc(f"{name} oturumunda soru var", f"{name} is asking")
+        def open_session(self, path):
+            """Tıklanan oturumu Claude'da açar; kaydı yoksa ve sınır satırında burada gösterir."""
+            link = path and claude_link(app_records().get(path.stem))
+            if link and QDesktopServices.openUrl(QUrl(link)):
+                return
+            if path and not self.details:
+                self.details = True
+                self.settings.setValue("details", True)
+                self.clip.reveal(1.0)
+                self.show_mode()
+            self.set_mini(False)
+            if path:
+                self.choose(path)
+
+        def alert(self, data):
+            """Dolan sınırları ve bekleyen oturumları kulakçığa verir."""
+            rows = []
+            for key, name in (("five_hour", loc("5 saatlik sınır doldu", "5-hour limit reached")),
+                              ("seven_day", loc("Haftalık sınır doldu", "Weekly limit reached"))):
+                item = data.get(key)
+                if item and item["used_percentage"] >= 100 and item["resets_at"] > time.time():
+                    rows.append((None, name, fmt_reset(item["resets_at"]), RED))
+            rows = (rows + self.waiting)[:LIST_SIZE]
+            if rows == self.mini.alerts:
+                return
+            count = len(rows)
+            if not rows:
+                label = ""
+            elif all(row[3] == ORANGE for row in rows):
+                label = loc(f"{count} soru", f"{count} question" + ("s" if count > 1 else ""))
             else:
-                count = len(self.asks)
-                text = loc(f"{count} oturumda soru var", f"{count} sessions are asking")
-            self.bubble_text.setText(text)
-            self.bubble.setToolTip("\n".join(self.asks))
-            self.bubble.setVisible(bool(self.asks) and not self.mini.isHidden())
+                label = loc(f"{count} uyarı", f"{count} alert" + ("s" if count > 1 else ""))
+            self.mini.show_alerts(rows, label)
+            self.fit()
 
         def fit(self):
-            """Yüksekliği içeriğe göre ayarlar; alt kenara yakın pencere yukarı açılır."""
+            """Kartı yerinde tutarak boyutlandırır; alt yarıdaki pencere yukarı açılır."""
             if self.busy:
                 return
             old = self.geometry()
-            screen = QApplication.screenAt(old.center()) if self.isVisible() else None
+            top = old.top() + self.lead[0]
+            bottom = old.top() + old.height() - self.lead[1]
+            screen = QApplication.screenAt(QPoint(old.center().x(), top + 20))
+            up = False
+            if screen:
+                area = screen.availableGeometry()
+                edge = bottom if self.isVisible() else top + 40
+                up = area.bottom() + 1 - edge < top - area.top()
+            lead = (0, 0)
+            if not self.mini.isHidden():
+                room = self.mini.reserve()
+                lead = (room, 0) if up else (0, room)
+                self.mini.place(up, lead)
             self.clip.reveal(self.clip.amount)
             self.full.layout().activate()
             self.mini.layout().activate()
-            self.bubble.layout().activate()
             self.layout().activate()
-            # her görünüm aynı genişlikte: geçişte pencere yana büyümez
-            self.setFixedWidth(WIDTH)
             height = self.layout().sizeHint().height()
-            self.setFixedHeight(height)
-            if screen is None or height == old.height():
-                return
-            area = screen.availableGeometry()
-            if area.bottom() - old.bottom() < old.top() - area.top():
-                self.move(old.x(), max(area.top(), old.bottom() + 1 - height))
+            y = top - lead[0]
+            if up and self.isVisible():
+                y = max(area.top() - lead[0], bottom - (height - lead[1]))
+            self.lead = lead
+            # her görünüm aynı genişlikte: geçişte pencere yana büyümez
+            if (old.y(), old.width(), old.height()) != (y, WIDTH, height):
+                self.setMinimumHeight(0)
+                self.setMaximumHeight(16777215)
+                self.setGeometry(old.x(), y, WIDTH, height)
+                self.setFixedSize(WIDTH, height)
 
         def toggle(self):
             self.setVisible(not self.isVisible())
@@ -1209,8 +1426,8 @@ def run_gui():
                 return
             wave = (math.cos(2 * math.pi * time.monotonic() / PULSE) + 1) / 2
             alpha = round(255 * (0.2 + 0.8 * wave))
-            bubble = [(self.bubble_dot, ORANGE)] if self.asks else []
-            for label, color in self.blinking + bubble:
+            self.mini.poll(alpha)
+            for label, color in self.blinking:
                 rgb = QColor(color)
                 label.setStyleSheet(f"color:rgba({rgb.red()},{rgb.green()},{rgb.blue()},{alpha});"
                                     " font-size:10px;")
@@ -1229,11 +1446,13 @@ def run_gui():
             latest = recent_sessions(1)
             current = None if self.total else (
                 self.pinned or (latest[0][0] if latest else None))
+            waited = {p: i for p, _, _, i in found}
+            self.waiting = [(p, n, f"{tag} · {fmt_idle(waited[p])}" if s != "fail" else tag,
+                             COLORS[s])
+                            for p, n, s, tag in listed if s in ("ask", "perm", "fail")]
             if (listed, current) == self.listed:
                 return
             self.listed = (listed, current)
-            self.asks = [name for _, name, state, _ in listed if state in ("ask", "perm")]
-            self.show_bubble()
             self.blinking = []
             for layout in (self.sessions, self.dots):
                 while layout.count():
@@ -1286,6 +1505,7 @@ def run_gui():
                 return
             self.show_sessions()
             data, seen, short = read_limits(), [], []
+            self.alert(data)
             for key, (pct, bar, reset, eta) in self.bars.items():
                 item = data.get(key)
                 if not item:
@@ -1352,7 +1572,7 @@ def run_gui():
             self.drag = None
 
         def moveEvent(self, e):
-            self.settings.setValue("pos", self.pos())
+            self.settings.setValue("pos", self.pos() + QPoint(0, self.lead[0]))
 
     global LANG
     app = QApplication(sys.argv)

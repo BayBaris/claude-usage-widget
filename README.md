@@ -18,6 +18,7 @@ Claude Code plan limitlerini ve oturumlarını, Claude arayüzünü açmadan gö
 
 - 5 saatlik ve haftalık limit yüzdesi, sıfırlanma saatleri ve gidişata göre dolma tahmini
 - Üç görünüm: minimal, kompakt, tam
+- Minimal görünümde uyarı kulakçığı: soru, izin, tekrar dene ya da dolan sınır olduğunda çıkar, üzerine gelince açılır; oturum satırına tıklayınca Claude uygulamasında o oturuma gider
 - Oturum listesi: çalışıyor (yeşil), bitti (mavi), soru ya da izin bekliyor (turuncu), tekrar dene (kırmızı)
 - Token, önbellek isabeti, aktif süre ve satır sayıları; günlük, haftalık, aylık ve tüm zamanlar
 - Alt kenara yakınken yukarı açılır

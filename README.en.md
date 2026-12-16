@@ -18,6 +18,7 @@ A small always-on-top Windows window that shows your Claude Code plan limits and
 
 - 5-hour and weekly limit percentage, reset times and an estimate of when the limit fills up
 - Three views: minimal, compact, full
+- Alert tab in the minimal view: appears for a question, a permission request, a retry or a reached limit, and unfolds on hover; clicking a session row opens that session in the Claude app
 - Session list: running (green), done (blue), waiting for an answer or permission (orange), retry (red)
 - Tokens, cache hit rate, active time and changed lines; day, week, month and all time
 - Opens upwards when near the bottom edge of the screen
