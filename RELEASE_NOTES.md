@@ -1,15 +1,25 @@
-Minimal görünümdeki soru balonu yerini uyarı kulakçığına bıraktı.
+İç içe oturumlar artık gözden kaçmıyor: alt ajan izin isteyince pencerede ayrı satır olarak görünür.
 
 ## Yenilikler
 
-- **Uyarı kulakçığı:** soru, izin, tekrar dene ya da dolan sınır olduğunda çubuğun altından çıkar.
-- **Üzerine gelince açılır:** önce yana, sonra aşağı esner; ekranın alt yarısında yukarı doğru.
-- **Oturuma git:** oturum satırına tıklayınca Claude uygulamasında o oturum açılır.
-- **Dolan sınır:** 5 saatlik ya da haftalık sınır dolduğunda sıfırlanma saatiyle görünür.
+- **Alt ajan satırı:** ana oturum ve alt ajan aynı anda izin isteyince ikisi de görünür. Alt ajan `Oturum adı › ajan türü` olarak listelenir.
+- **Mod düzeltmesi:** izin işaretleri artık ana oturum ve alt ajan için ayrı tutuluyor, biri ötekini ezmiyor.
+- **Oturum tekrarı:** uygulamanın yeni dosyada sürdürdüğü oturum listede iki kez görünmüyor.
 
 ## Güncelleme
 
-Aşağıdaki `Source code (zip)` dosyasını indirip eskisinin üzerine çıkar, programı tepsiden kapatıp yeniden aç. Mod değişmedi.
+1. `Source code (zip)` dosyasını indirip eskisinin üzerine çıkar, programı tepsiden kapatıp yeniden aç.
+2. **Modu da güncelle**, çünkü düzeltmenin yarısı onda:
+
+```powershell
+claude plugin marketplace update claude-usage-widget
+```
+
+```powershell
+claude plugin update usage-bridge@claude-usage-widget
+```
+
+3. Claude uygulamasını kapatıp aç.
 
 ## İlk kurulum (Windows)
 
