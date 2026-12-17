@@ -778,6 +778,7 @@ def run_gui():
                              | Qt.Tool | Qt.WindowTransparentForInput)
             self.setAttribute(Qt.WA_TranslucentBackground)
             self.still = self.image = self.heart = None
+            self.shape = None  # çubuk ile kart arası geçişte (çubuk, kart, çubuk boyu, kart boyu, pay, üst pay)
             self.up, self.split, self.extra, self.t = False, 0, 0, 0.0
             self.spot = QPoint()
             spark = random.Random(7)  # gidiş ve geliş aynı parçacıkları kullanır
@@ -788,6 +789,9 @@ def run_gui():
         def paintEvent(self, _):
             painter = QPainter(self)
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            if self.shape is not None:
+                self.paint_morph(painter)
+                return
             if self.image is None:  # ilk kare: değişiklik öncesinin aynısı
                 if self.still is not None:
                     height = self.still.height() / self.still.devicePixelRatio()
@@ -809,6 +813,30 @@ def run_gui():
                     painter.drawPixmap(QRectF(0, dest / ratio, width / ratio, rows / ratio),
                                        self.image, QRectF(0, source, width, rows))
             self.draw_heart(painter, self.spot + QPointF(0, top / ratio))
+
+        def paint_morph(self, painter):
+            """Kart çubuktan uzar: önce çubuk solar, sonra kartın içeriği belirir."""
+            strip, card, core, full, pad, lead = self.shape
+            ease = QEasingCurve(QEasingCurve.InOutSine).valueForProgress(self.t)
+            height = core + (full - core) * ease
+            top = pad + (full - height if self.up else 0)
+            painter.setRenderHint(QPainter.Antialiasing)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0.5, top + 0.5, WIDTH - 1, height - 1), 12, 12)
+            painter.save()
+            painter.setClipPath(path)
+            painter.fillPath(path, QColor("#1c1c1c"))
+            if card is not None:
+                painter.setOpacity(min(1.0, max(0.0, (self.t - 0.45) / 0.35)))
+                painter.drawPixmap(QPointF(0, top), card)
+            painter.restore()
+            painter.setPen(QPen(QColor("#333"), 1))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPath(path)
+            fade = 1 - min(1.0, self.t / 0.4)
+            if strip is not None and fade > 0:
+                painter.setOpacity(fade)
+                painter.drawPixmap(QPointF(0, pad + (full - core if self.up else 0) - lead), strip)
 
         def draw_heart(self, painter, middle):
             here = self.t
@@ -1053,6 +1081,41 @@ def run_gui():
                 name = QFontMetrics(self.font_of(12)).elidedText(name, Qt.ElideRight, space)
                 write(left + 12, y, space, name, "#e8e8e8")
 
+    class AttendRow(QWidget):
+        """İlgi bekleyen oturum satırı; üzerine gelince uygulamada açılacağını gösterir."""
+        def __init__(self, color, name, note, slot):
+            super().__init__(objectName="attend")
+            self.slot = slot
+            self.setAttribute(Qt.WA_StyledBackground, True)
+            self.setCursor(Qt.PointingHandCursor)
+            self.setFixedHeight(22)
+            self.setToolTip(name)
+            line = QHBoxLayout(self)
+            line.setContentsMargins(6, 0, 6, 0)
+            self.mark = QLabel("●")
+            self.mark.setStyleSheet(f"color:{color}; font-size:10px;")
+            self.mark.setFixedWidth(14)
+            self.note, self.arrow = dim(note), QLabel("↗")
+            self.arrow.hide()
+            line.addWidget(self.mark)
+            line.addWidget(QLabel(short_name(name, 26)))
+            line.addStretch()
+            line.addWidget(self.note)
+            line.addWidget(self.arrow)
+
+        def enterEvent(self, e):
+            self.setStyleSheet("#attend { background:#272727; border-radius:6px; }")
+            self.note.hide()
+            self.arrow.show()
+
+        def leaveEvent(self, e):
+            self.setStyleSheet("")
+            self.arrow.hide()
+            self.note.show()
+
+        def mousePressEvent(self, e):
+            self.slot()
+
     class Panel(QWidget):
         def __init__(self):
             super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -1091,9 +1154,10 @@ def run_gui():
             strip.addLayout(self.dots)
             strip.addStretch()
             strip.addLayout(cluster(
-                button("expand", ("Genişlet", "Expand"), lambda: self.set_mini(False)),
+                button("expand", ("Genişlet", "Expand"), lambda: self.morph(False)),
                 button("close", ("Gizle (Ctrl+Alt+K)", "Hide (Ctrl+Alt+K)"), self.hide)))
             self.waiting = []  # soru, izin ve hata bekleyen oturumlar
+            self.attended, self.attend_blink, self.glide = [], [], None
             self.lead = (0, 0)  # kulakçık için kartın üstünde ve altında bırakılan saydam yer
             self.box = QVBoxLayout(card)
             self.box.setContentsMargins(14, 6, EDGE, 8)
@@ -1110,7 +1174,7 @@ def run_gui():
             header.addLayout(cluster(
                 self.heart,
                 button("open", ("Tümünü gör", "See all"), lambda: QDesktopServices.openUrl(url)),
-                button("shrink", ("Daralt", "Collapse"), lambda: self.set_mini(True)),
+                button("shrink", ("Daralt", "Collapse"), lambda: self.morph(True)),
                 button("close", ("Gizle (Ctrl+Alt+K)", "Hide (Ctrl+Alt+K)"), self.hide)))
             self.box.addLayout(header)
 
@@ -1127,6 +1191,28 @@ def run_gui():
             self.more = button("expand", ("Ayrıntılar", "Details"),
                                lambda: self.pick("details", not self.details))
             self.row(self.note, None, self.more)
+
+            self.attend = QWidget()  # kompakt görünümde ilgi bekleyen oturumlar
+            ask = QVBoxLayout(self.attend)
+            ask.setContentsMargins(0, 0, INSET, 0)
+            ask.setSpacing(0)
+            rule = QFrame()
+            rule.setFixedHeight(1)
+            rule.setStyleSheet("background:#2c2c2c;")
+            ask.addWidget(rule)
+            head = QHBoxLayout()
+            head.setContentsMargins(0, 4, 0, 2)
+            self.attend_title, self.attend_count = dim(), dim()
+            said(self.attend_title.setText, "İlgi bekleyenler", "Needs attention")
+            head.addWidget(self.attend_title)
+            head.addStretch()
+            head.addWidget(self.attend_count)
+            ask.addLayout(head)
+            self.attend_rows = QVBoxLayout()
+            self.attend_rows.setSpacing(0)
+            ask.addLayout(self.attend_rows)
+            self.attend.hide()
+            self.box.addWidget(self.attend)
 
             self.sessions = QVBoxLayout()
             self.sessions.setSpacing(0)
@@ -1279,6 +1365,7 @@ def run_gui():
             self.more.setIcon(QIcon(pixmap("collapse" if self.details else "expand",
                                            14, ACCENT)))
             self.heart.setVisible(False)
+            self.show_attend()
             self.clip.reveal(1.0)
             self.resize_to_content(top, bottom)
             stage.image = snapshot(card)
@@ -1292,7 +1379,78 @@ def run_gui():
             self.clock.start()
             self.motion.start(max(1, int(1000 / hz)))
 
+        def morph(self, mini):
+            """Çubukla kompakt kart arasında kartı uzatıp kısaltarak geçer."""
+            if self.busy or not self.isVisible():
+                self.set_mini(mini)
+                return
+            stage = self.stage
+            lead0, lead1 = self.lead
+            top = self.y() + lead0
+            bottom = self.y() + self.height() - lead1
+            screen = QApplication.screenAt(self.geometry().center())
+            up = bool(screen) and (screen.availableGeometry().bottom() + 1 - bottom
+                                   < top - screen.availableGeometry().top())
+            self.busy = True
+            stage.up, stage.t = up, 0.0 if not mini else 1.0
+            if mini:
+                card = snapshot(self.full)
+                stage.shape = (None, card, bottom - top, bottom - top, 0, 0)
+                stage.setGeometry(self.x(), top, WIDTH, bottom - top)
+            else:
+                strip = snapshot(self.mini)
+                pad = lead0 + lead1
+                stage.shape = (strip, None, bottom - top, bottom - top, pad, lead0)
+                stage.setGeometry(self.x(), top - pad, WIDTH, bottom - top + 2 * pad)
+            stage.show()
+            stage.repaint()
+            QTimer.singleShot(30, lambda: self.rehearse_morph(mini, top, bottom, up))
+
+        def rehearse_morph(self, mini, top, bottom, up):
+            """Katman ekrandayken görünmez pencereyi yeni görünüme çevirip fotoğrafını çeker."""
+            stage = self.stage
+            strip, card, core, full, pad, lead = stage.shape
+            self.setWindowOpacity(0)
+            self.busy = False
+            self.set_mini(mini)
+            self.busy = True
+            lead0, lead1 = self.lead
+            if mini:
+                strip = snapshot(self.mini)
+                core = self.height() - lead0 - lead1
+                pad, lead = lead0 + lead1, lead0
+            else:
+                card = snapshot(self.full)
+                full = self.height()
+            stage.shape = (strip, card, core, full, pad, lead)
+            stage.setGeometry(self.x(), (bottom - full - pad) if up else (top - pad),
+                              WIDTH, full + 2 * pad)
+            stage.update()
+            self.glide = (1.0, 0.0, 300) if mini else (0.0, 1.0, UNFOLD_MS)
+            self.clock.start()
+            self.motion.start(max(1, int(1000 / (self.screen().refreshRate() or 60))))
+
+        def land(self):
+            self.setWindowOpacity(1)
+            QTimer.singleShot(30, self.clear_stage)
+            self.busy = False
+            self.refresh()
+
+        def clear_stage(self):
+            self.stage.hide()
+            self.stage.shape = None
+
         def advance(self):
+            if self.glide:
+                start, end, span = self.glide
+                done = min(1.0, self.clock.elapsed() / span)
+                self.stage.t = start + (end - start) * done
+                self.stage.repaint()
+                if done >= 1.0:
+                    self.motion.stop()
+                    self.glide = None
+                    self.land()
+                return
             done = min(1.0, self.clock.elapsed() / UNFOLD_MS)
             self.stage.t = done if self.details else 1.0 - done
             self.stage.repaint()
@@ -1315,6 +1473,7 @@ def run_gui():
             bottom = top + self.height()
             self.clip.reveal(1.0 if self.details else 0.0)
             self.heart.setVisible(self.details)
+            self.show_attend()
             self.resize_to_content(top, bottom)
             self.repaint()
             self.setWindowOpacity(1)
@@ -1330,6 +1489,7 @@ def run_gui():
                 tab.setVisible(self.total)
             self.graph.setVisible(self.total)
             self.heart.setVisible(self.details)
+            self.show_attend()
             self.more.setIcon(QIcon(pixmap("collapse" if self.details else "expand",
                                            14, ACCENT)))
             for key, label in self.names.items():
@@ -1485,7 +1645,7 @@ def run_gui():
             wave = (math.cos(2 * math.pi * time.monotonic() / PULSE) + 1) / 2
             alpha = round(255 * (0.2 + 0.8 * wave))
             self.mini.poll(alpha)
-            for label, color in self.blinking:
+            for label, color in self.blinking + self.attend_blink:
                 rgb = QColor(color)
                 label.setStyleSheet(f"color:rgba({rgb.red()},{rgb.green()},{rgb.blue()},{alpha});"
                                     " font-size:10px;")
@@ -1508,6 +1668,7 @@ def run_gui():
             self.waiting = [(p, n, f"{tag} · {fmt_idle(waited[p])}" if s != "fail" else tag,
                              COLORS[s])
                             for p, n, s, tag in listed if s in ("ask", "perm", "fail")]
+            self.update_attend()
             if (listed, current) == self.listed:
                 return
             self.listed = (listed, current)
@@ -1547,6 +1708,29 @@ def run_gui():
                     self.blinking += [(dot, color), (mark, color)]
                 row.show()
             self.fit()
+
+        def update_attend(self):
+            """Kompakt görünümdeki ilgi bekleyen oturum satırlarını günceller."""
+            rows = self.waiting[:LIST_SIZE]
+            if rows == self.attended:
+                return
+            self.attended = rows
+            while self.attend_rows.count():
+                old = self.attend_rows.takeAt(0).widget()
+                old.hide()
+                old.deleteLater()
+            self.attend_blink = []
+            for path, name, note, color in rows:
+                row = AttendRow(color, name, note, lambda p=path: self.open_session(p))
+                self.attend_rows.addWidget(row)
+                if color == ORANGE:
+                    self.attend_blink.append((row.mark, color))
+            self.attend_count.setText(str(len(rows)))
+            self.show_attend()
+            self.fit()
+
+        def show_attend(self):
+            self.attend.setVisible(bool(self.attended) and not self.details)
 
         def predict(self, used, item):
             now = time.time()
