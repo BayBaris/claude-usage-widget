@@ -237,6 +237,19 @@ def app_records():
     return out
 
 
+def waiting_agents(session, spoke):
+    """Oturumun içinde izin bekleyen alt ajanların türleri."""
+    found = []
+    for flag in PERMITS.glob(f"{session}.*"):
+        try:
+            info, text = flag.stat(), flag.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if info.st_size > 0 and info.st_mtime >= spoke:
+            found.append(text.partition("\t")[0] or loc("alt ajan", "subagent"))
+    return sorted(found)
+
+
 def claude_link(record):
     """Oturumu Claude masaüstü uygulamasında açan adres; kaydı yoksa None."""
     session = str((record or {}).get("sessionId") or "")
@@ -290,6 +303,8 @@ def overview():
         if not (waits or fresh or is_unread(record, records)):
             continue
         found.append((path, name, "perm" if asking == "perm" else state, idle))
+        found += [(path, f"{name} › {kind}", "perm", idle)
+                  for kind in waiting_agents(path.stem, spoke)]
     order = list(COLORS)
     return sorted(found, key=lambda s: (order.index(s[2]), s[3]))[:LIST_SIZE]
 

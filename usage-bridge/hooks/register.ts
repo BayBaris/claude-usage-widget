@@ -1,37 +1,44 @@
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-let isWaiting = false
+const waiting = new Set<string>()
 
 /** Plan limitlerini ve izin bekleyen oturumu claude_kullanim.py için diske yazar. */
 export const register: Register = on => {
   // Oturum transkriptinde izin isteğinin izi yok; işaret dosyasıyla bildirilir.
+  // Alt ajanın işareti ana oturumunkinden ayrı dosyadır: <oturum>.<ajan>
   on('classic.PermissionRequest', async ($, e, next) => {
-    isWaiting = true
-    await mark($, e.session_id, e.tool_name)
+    const text = e.agent_id ? `${e.agent_type ?? ''}\t${e.tool_name}` : e.tool_name
+    await mark($, flagKey(e.session_id, e.agent_id), text)
 
     return next(e)
   })
 
   on('classic.PostToolUse', async ($, e, next) => {
-    await clear($, e.session_id)
+    await clear($, flagKey(e.session_id, e.agent_id))
 
     return next(e)
   })
 
   on('classic.PostToolUseFailure', async ($, e, next) => {
-    await clear($, e.session_id)
+    await clear($, flagKey(e.session_id, e.agent_id))
 
     return next(e)
   })
 
   on('classic.PermissionDenied', async ($, e, next) => {
-    await clear($, e.session_id)
+    await clear($, flagKey(e.session_id, e.agent_id))
+
+    return next(e)
+  })
+
+  on('classic.SubagentStop', async ($, e, next) => {
+    await clear($, flagKey(e.session_id, e.agent_id))
 
     return next(e)
   })
 
   on('classic.Stop', async ($, e, next) => {
-    await clear($, e.session_id)
+    await clearSession($, e.session_id)
 
     return next(e)
   })
@@ -52,10 +59,19 @@ export const register: Register = on => {
   })
 }
 
-async function clear($: EngineInterface, sessionId: string) {
-  if (!isWaiting) return
-  isWaiting = false
-  await mark($, sessionId, '')
+function flagKey(sessionId: string, agentId?: string) {
+  return agentId ? `${sessionId}.${agentId}` : sessionId
+}
+
+async function clear($: EngineInterface, key: string) {
+  if (!waiting.delete(key)) return
+  await write($, key, '')
+}
+
+async function clearSession($: EngineInterface, sessionId: string) {
+  for (const key of [...waiting]) {
+    if (key === sessionId || key.startsWith(`${sessionId}.`)) await clear($, key)
+  }
 }
 
 async function claudeDir($: EngineInterface) {
@@ -64,8 +80,13 @@ async function claudeDir($: EngineInterface) {
   return (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`
 }
 
-async function mark($: EngineInterface, sessionId: string, tool: string) {
-  await $.fs.write(`${await claudeDir($)}/kullanim_izin/${sessionId}`, tool)
+async function mark($: EngineInterface, key: string, text: string) {
+  waiting.add(key)
+  await write($, key, text)
+}
+
+async function write($: EngineInterface, key: string, text: string) {
+  await $.fs.write(`${await claudeDir($)}/kullanim_izin/${key}`, text)
 }
 
 async function save($: EngineInterface, limits: SessionRateLimit[]) {

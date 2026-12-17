@@ -43,3 +43,30 @@ test('marks a session that waits for permission', async ($, on) => {
     'kullanim_izin/abc=',
   ])
 })
+
+test('marks a subagent apart from its main session', async ($, on) => {
+  const written: string[] = []
+  on('env.get', () => ({ value: '/home' }))
+  on('fs.write', (_, e) => {
+    const { path, text } = e as unknown as { path: string; text: string }
+    written.push(`${path.split(/[\\/]/).slice(-2).join('/')}=${text}`)
+    return { value: undefined }
+  })
+  on('classic.PermissionRequest', () => ({}) as never)
+  on('classic.PostToolUse', () => ({}) as never)
+  on('classic.Stop', () => ({}) as never)
+
+  const main = { session_id: 'abc', tool_name: 'Bash', tool_input: {} }
+  const sub = { ...main, agent_id: 'a1', agent_type: 'worker', tool_name: 'Edit' }
+  await $.classic.PermissionRequest(main as never)
+  await $.classic.PermissionRequest(sub as never)
+  await $.classic.PostToolUse(main as never)
+  await $.classic.Stop(main as never)
+
+  expect(written).toEqual([
+    'kullanim_izin/abc=Bash',
+    'kullanim_izin/abc.a1=worker\tEdit',
+    'kullanim_izin/abc=',
+    'kullanim_izin/abc.a1=',
+  ])
+})
