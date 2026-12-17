@@ -48,7 +48,6 @@ UNFOLD_MS = 360  # ayrıntıların açılıp kapanma süresi
 SAVE_EVERY = 300  # sn; geçmiş dosyasının yazılma aralığı
 GREEN, BLUE, ORANGE, RED = "#3fb950", "#2f81f7", "#f0883e", "#e5383b"
 COLORS = {"ask": ORANGE, "perm": ORANGE, "fail": RED, "run": GREEN, "done": BLUE}
-FULL_RED = "#f49090"  # dar görünümde dolmuş sınırın yazı rengi
 QUESTION_TOOLS = ("AskUserQuestion", "ExitPlanMode")
 
 
@@ -833,6 +832,46 @@ def run_gui():
                 painter.drawPixmap(QRectF(middle.x() - side / 2, middle.y() - side / 2, side, side),
                                    self.heart, QRectF(self.heart.rect()))
 
+    class Cells(QWidget):
+        """Dar görünümdeki limit hapları: yazının arkası kullanılan oran kadar dolar."""
+        PITCH, BODY = 80, 72
+        FILLS = ("#1f5f2e", "#8a5a1f", "#8a2a2c")
+
+        def __init__(self):
+            super().__init__()
+            self.cells, self.empty = [], ""  # ([(etiket, kullanılan yüzde)], veri yoksa yazı)
+            self.setFixedHeight(22)
+
+        def show_cells(self, cells, empty):
+            self.cells, self.empty = cells, empty
+            self.setFixedWidth(max(self.PITCH * (len(cells) - 1) + self.BODY, 120))
+            self.update()
+
+        def paintEvent(self, _):
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing)
+            font = QFont("Segoe UI")
+            font.setPixelSize(11)
+            painter.setFont(font)
+            if not self.cells:
+                painter.setPen(QColor("#8d8d8d"))
+                painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, self.empty)
+                return
+            for i, (label, used) in enumerate(self.cells):
+                share = min(100.0, max(0.0, used))
+                body = QRectF(i * self.PITCH, 1, self.BODY, 20)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor("#2a2a2a"))
+                painter.drawRoundedRect(body, 6, 6)
+                if share > 0:
+                    painter.setBrush(QColor(self.FILLS[0 if share < 70 else 1 if share < 90 else 2]))
+                    filled = QRectF(body)
+                    filled.setWidth(max(6.0, self.BODY * share / 100))
+                    painter.drawRoundedRect(filled, 6, 6)
+                painter.setPen(QColor("#f0f0f0"))
+                painter.drawText(body.adjusted(7, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter,
+                                 f"{label} {percent(used)}")
+
     class Drawer(QWidget):
         """Dar görünümün gövdesi: çubuk ve ona bitişik, üzerine gelince esneyen uyarı kulakçığı."""
         ROW, PAD, TAB, SIDE, JOIN, MOVE_MS = 20, 4, 20, 18, 14, 300
@@ -1043,9 +1082,9 @@ def run_gui():
             outer.addWidget(self.mini)
             strip = QHBoxLayout(bar)
             strip.setContentsMargins(15, 7, EDGE + 1, 7)
-            self.summary = QLabel("–")
+            self.gauge = Cells()
             strip.addWidget(self.language_button())
-            strip.addWidget(self.summary)
+            strip.addWidget(self.gauge)
             self.dots = QHBoxLayout()
             self.dots.setSpacing(3)
             strip.addStretch()
@@ -1523,7 +1562,7 @@ def run_gui():
             if self.busy:
                 return
             self.show_sessions()
-            data, seen, short = read_limits(), [], []
+            data, seen, cells, tips = read_limits(), [], [], []
             self.alert(data)
             for key, (pct, bar, reset, eta) in self.bars.items():
                 item = data.get(key)
@@ -1539,19 +1578,21 @@ def run_gui():
                 bar.setValue(round(used))
                 bar.setStyleSheet("QProgressBar::chunk { background:#e5383b; }"
                                   if used >= 90 else "")
-                figure = percent(used)
-                if used >= 100:
-                    figure = f'<span style="color:{FULL_RED}">{figure}</span>'
-                window = loc("5s", "5h") if key == "five_hour" else loc("Hafta", "Week")
-                short.append(f"{window} {figure}")
                 reset.setText(loc("Sıfırlandı", "Reset") if expired
                               else f"{loc('Sıfırlanma', 'Resets')}: {fmt_reset(item['resets_at'])}")
+                five = key == "five_hour"
+                cells.append((loc("5s", "5h") if five else loc("7g", "7d"), used))
+                name = (loc("5 saatlik sınır", "5-hour limit") if five
+                        else loc("Haftalık sınır", "Weekly limit"))
+                amount = loc(f"%{used:.0f} kullanıldı", f"{used:.0f}% used")
+                tips.append(f"{name}: {amount} · {reset.text()}")
             self.note.setText(
                 f"{loc('Limit verisi', 'Limit data')}: {fmt_age(time.time() - min(seen))}" if seen
                 else loc("Limit için Claude Code'da bir mesaj gönder",
                          "Send a message in Claude Code to get limits"))
 
-            self.summary.setText("  ·  ".join(short) or loc("Limit verisi yok", "No limit data"))
+            self.gauge.show_cells(cells, loc("Limit verisi yok", "No limit data"))
+            self.gauge.setToolTip("\n".join(tips))
             if not self.mini.isHidden():
                 self.fit()
 
