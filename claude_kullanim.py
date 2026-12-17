@@ -40,7 +40,8 @@ WIDTH = 300  # pencere genişliği (px)
 RATE_WINDOW = 1800  # sn; dolma tahmini bu süredeki artışa bakar
 RATE_MIN = 300  # sn; bundan kısa gözlemle tahmin yapılmaz
 DONE_FOR = 600  # sn; soru ve okunma bilgisi olmayan oturum listede bu kadar kalır
-READ_FOR = 60  # sn; okunmuş biten oturum gözden kaçmasın diye bu kadar kalır
+ASK_FOR = 43200  # sn; turu soruyla biten oturum cevaplanmasa da bu kadar listede kalır
+READ_FOR = 60 # sn; okunmuş biten oturum gözden kaçmasın diye bu kadar kalır
 # Claude masaüstü uygulamasının oturum kayıtları (okunmadı bilgisi için)
 APP_SESSIONS = Path(os.environ.get("APPDATA") or "") / "Claude" / "claude-code-sessions"
 PULSE = 1.8  # sn; noktanın bir sönüp yanma süresi
@@ -213,7 +214,7 @@ def question_state(row, asking):
         if any(b.get("tool_use_id") == asking for b in blocks):
             return None
         # kullanıcının yazdığı yeni mesaj soruyu kapatır
-        if is_prompt(row):
+        if is_reply(row):
             return None
     return asking
 
@@ -296,7 +297,7 @@ def overview():
                  else "run" if not ended and idle < STALE else "done")
         if state != "run" and spoke:
             idle = time.time() - spoke  # dosya sonradan yazılsa da yaş değişmez
-        waits = state in ("run", "fail") or (state == "ask" and asking != "turn")
+        waits = state in ("run", "fail") or (state == "ask" and (asking != "turn" or idle < ASK_FOR))
         # okunan biten oturum kısa süre kalır; uygulama kaydı yoksa DONE_FOR kadar
         fresh = idle < (READ_FOR if record and state == "done" else DONE_FOR)
         if not (waits or fresh or is_unread(record, records)):
@@ -346,6 +347,12 @@ def is_prompt(row):
         return True
     return not any(c.get("type") == "tool_result" for c in content or []
                    if isinstance(c, dict))
+
+
+def is_reply(row):
+    """Kullanıcının kendi yazdığı mesaj mı (bağlam özeti ve sistem bildirimi değil)?"""
+    return (is_prompt(row) and not row.get("isCompactSummary")
+            and (row.get("origin") or {}).get("kind", "human") == "human")
 
 
 def changed_lines(row):
